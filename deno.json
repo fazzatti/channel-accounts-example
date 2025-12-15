@@ -1,0 +1,19 @@
+{
+  "tasks": {
+    "build": "stellar contract build",
+    "setup": "deno run --allow-env --allow-net --allow-read --allow-write --allow-ffi typescript/setup.ts",
+    "open": "deno run --allow-env --allow-net --allow-read --allow-write --allow-ffi typescript/open-channels.ts",
+    "grant-role": "deno run --allow-env --allow-net --allow-read --allow-write --allow-ffi typescript/grant-role.ts"
+  },
+  "compilerOptions": {
+    "lib": ["deno.ns", "deno.window", "deno.worker"],
+    "strict": true
+  },
+  "nodeModulesDir": "auto",
+  "imports": {
+    "chalk": "npm:chalk@^5.6.2",
+    "stellar-sdk": "npm:@stellar/stellar-sdk@^14.3.3",
+    "@colibri/core": "jsr:@colibri/core@^0.13.1",
+    "buffer": "npm:buffer@^6.0.3"
+  }
+}
