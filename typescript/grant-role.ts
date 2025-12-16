@@ -38,7 +38,7 @@ import { Api } from "stellar-sdk/rpc";
 
 const { networkConfig, ioConfig, rpc } = config;
 
-const { adminSk, opexSk, assetId } = await readFromJsonFile<Settings>(
+const { adminSk, assetId } = await readFromJsonFile<Settings>(
   ioConfig.settings
 );
 const { channels: channelKeys } = await readFromJsonFile<ChannelSettings>(
@@ -53,7 +53,6 @@ if (isNaN(Number(arg)) || Number(arg) <= 0) {
 
 const nOfTransactions = Number(arg);
 
-const opex = Keypair.fromSecret(opexSk);
 const admin = Keypair.fromSecret(adminSk);
 
 // Initialize the channel pool manager
@@ -92,6 +91,21 @@ async function invokeGrantRole(users: Ed25519PublicKey[], role: string) {
   // The inclusion fee is the fee charged for including the transaction in a ledger
   const inclusionFee = 10000;
 
+  const authEntry = new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function:
+        xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(assetId).toScAddress(),
+            functionName: "grant_role_batch",
+            args: functionArgs,
+          })
+        ),
+      subInvocations: [],
+    }),
+  });
+
   // 2. Build the initial transaction using the Channel as the source.
   // This ensures we use the Channel's sequence number.
   const tx = new TransactionBuilder(sourceAccount, {
@@ -103,10 +117,36 @@ async function invokeGrantRole(users: Ed25519PublicKey[], role: string) {
         contract: assetId,
         function: "grant_role_batch",
         args: functionArgs,
+        auth: [],
       })
     )
     .setTimeout(45)
     .build();
+
+  // ===================================================
+  // console.log("TX: ", tx.toEnvelope().toXDR("base64"));
+
+  // const prepTx = await rpc.prepareTransaction(tx);
+
+  // await prepTx.sign(admin);
+
+  // console.log("TX: ", prepTx.toEnvelope().toXDR("base64"));
+
+  // console.log("Sending Transaction...");
+  // try {
+  //   await sendTransaction(prepTx);
+  //   // 6. Release the channel back to the pool
+  //   channels.releaseChannel(channel);
+  //   console.log(`channel ${channel} released.`);
+  // } catch (e) {
+  //   console.error(`Transaction ${prepTx.hash().toString("hex")} failed: ${e}`);
+  //   console.log(`channel ${channel} released.`);
+  //   channels.releaseChannel(channel);
+
+  //   throw e;
+  // }
+
+  // ===================================================
 
   // ===================================================
   // 3. Simulate and authorize entries for the transaction
@@ -185,7 +225,7 @@ async function invokeGrantRole(users: Ed25519PublicKey[], role: string) {
   // Attach the signed entries to the operation
   const authorizedOperation = Operation.invokeHostFunction({
     func: op.body().invokeHostFunctionOp().hostFunction(),
-    auth: signedEntries,
+    auth: [authEntry],
   });
 
   // Re-create the source account object to avoid double-incrementing the sequence number
@@ -213,33 +253,49 @@ async function invokeGrantRole(users: Ed25519PublicKey[], role: string) {
 
   // 5. Sign and Submit
   // Since 'opex' is the signer for the channel account, 'opex' signs the transaction.
-  finalTx.sign(opex);
+  finalTx.sign(admin);
 
-  // Optional: Wrap in a Fee Bump transaction so 'opex' pays the fee directly
-  // (though 'opex' could also just fund the channel, fee bump is often cleaner for sponsored setups)
-  const feeBumpTransaction = TransactionBuilder.buildFeeBumpTransaction(
-    opex,
-    (innerFee + 100).toString(),
-    finalTx,
-    networkConfig.networkPassphrase
-  );
-
-  await feeBumpTransaction.sign(opex);
+  console.log("TX: ", finalTx.toEnvelope().toXDR("base64"));
 
   console.log("Sending Transaction...");
   try {
-    await sendTransaction(feeBumpTransaction);
+    await sendTransaction(finalTx);
     // 6. Release the channel back to the pool
     channels.releaseChannel(channel);
     console.log(`channel ${channel} released.`);
   } catch (e) {
-    console.error(
-      `Transaction ${feeBumpTransaction.hash().toString("hex")} failed: ${e}`
-    );
+    console.error(`Transaction ${finalTx.hash().toString("hex")} failed: ${e}`);
     console.log(`channel ${channel} released.`);
     channels.releaseChannel(channel);
-    return;
+
+    throw e;
   }
+
+  // Optional: Wrap in a Fee Bump transaction so 'opex' pays the fee directly
+  // (though 'opex' could also just fund the channel, fee bump is often cleaner for sponsored setups)
+  // const feeBumpTransaction = TransactionBuilder.buildFeeBumpTransaction(
+  //   opex,
+  //   (innerFee + 100).toString(),
+  //   finalTx,
+  //   networkConfig.networkPassphrase
+  // );
+
+  // await feeBumpTransaction.sign(opex);
+
+  // console.log("Sending Transaction...");
+  // try {
+  //   await sendTransaction(feeBumpTransaction);
+  //   // 6. Release the channel back to the pool
+  //   channels.releaseChannel(channel);
+  //   console.log(`channel ${channel} released.`);
+  // } catch (e) {
+  //   console.error(
+  //     `Transaction ${feeBumpTransaction.hash().toString("hex")} failed: ${e}`
+  //   );
+  //   console.log(`channel ${channel} released.`);
+  //   channels.releaseChannel(channel);
+  //   return;
+  // }
 }
 
 // Main loop: Submit N transactions

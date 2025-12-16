@@ -22,7 +22,9 @@ import { Account, Keypair, Operation, TransactionBuilder } from "stellar-sdk";
 import { sendTransaction } from "./src/utils/send-transaction-fn.ts";
 
 const { networkConfig, ioConfig, tokenWasmFile, rpc } = config;
-const { opexSk, assetId } = await readFromJsonFile<Settings>(ioConfig.settings);
+const { adminSk, assetId } = await readFromJsonFile<Settings>(
+  ioConfig.settings
+);
 
 // Get the number of channels to open from command line arguments
 const arg = getArgs(1)[0];
@@ -39,7 +41,7 @@ for (let i = 0; i < nOfChannels; i++) {
   channelAccounts.push(Keypair.random());
 }
 
-const opex = Keypair.fromSecret(opexSk);
+const admin = Keypair.fromSecret(adminSk);
 
 const wasm = await loadWasmFile(tokenWasmFile);
 
@@ -56,7 +58,7 @@ await token.loadSpecFromWasm();
 
 let sourceAccount;
 try {
-  sourceAccount = (await rpc.getAccount(opex.publicKey())) as Account;
+  sourceAccount = (await rpc.getAccount(admin.publicKey())) as Account;
 } catch (_e) {
   throw new Error(
     "Could not load the opex account. Make sure it is initialized."
@@ -80,27 +82,17 @@ const transaction = new TransactionBuilder(sourceAccount, {
 
 for (const channel of channelAccounts) {
   transaction
-    .addOperation(
-      Operation.beginSponsoringFutureReserves({
-        sponsoredId: channel.publicKey(),
-        source: opex.publicKey(),
-      })
-    )
+
     .addOperation(
       Operation.createAccount({
         destination: channel.publicKey(),
-        startingBalance: "0",
-        source: opex.publicKey(),
+        startingBalance: "100",
+        source: admin.publicKey(),
       })
     )
     .addOperation(
       Operation.setOptions({
-        signer: { ed25519PublicKey: opex.publicKey(), weight: 1 },
-        source: channel.publicKey(),
-      })
-    )
-    .addOperation(
-      Operation.endSponsoringFutureReserves({
+        signer: { ed25519PublicKey: admin.publicKey(), weight: 1 },
         source: channel.publicKey(),
       })
     );
@@ -109,7 +101,7 @@ for (const channel of channelAccounts) {
 const builtTx = transaction.setTimeout(45).build();
 
 // Sign with the operator (who is sponsoring and creating)
-await builtTx.sign(opex);
+await builtTx.sign(admin);
 
 // Sign with the channel keys (required to authorize the sponsorship and signer change)
 for (const channel of channelAccounts) {

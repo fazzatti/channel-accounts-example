@@ -7,15 +7,11 @@ import { Settings } from "./src/config/settings.types.ts";
 const { networkConfig, ioConfig, tokenWasmFile } = config;
 
 const admin = LocalSigner.generateRandom();
-const opex = LocalSigner.generateRandom();
 
 console.log("Initializing acounts...");
 
 await initializeWithFriendbot(networkConfig.friendbotUrl, admin.publicKey());
 console.log("admin initialized: ", admin.publicKey());
-
-await initializeWithFriendbot(networkConfig.friendbotUrl, opex.publicKey());
-console.log("Opex initialized: ", opex.publicKey());
 
 const wasm = await loadWasmFile(tokenWasmFile);
 
@@ -59,7 +55,6 @@ console.log("Saving Setup...");
 await saveToJsonFile<Settings>(
   {
     adminSk: admin.secretKey(),
-    opexSk: opex.secretKey(),
     assetId: token.getContractId(),
   },
   ioConfig.settings
